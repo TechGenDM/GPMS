@@ -21,7 +21,6 @@ import {
   check,
   index,
   integer,
-  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -182,10 +181,13 @@ export const expenses = pgTable(
 
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
-  value: jsonb('value').notNull(),
+  // Plain text, like the sheet cell it replaces (JSON settings are stored as JSON text).
+  value: text('value').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
+  // Name of whoever last changed it (the Settings sheet's 4th column).
+  updatedBy: text('updated_by').notNull().default('System'),
 });
 
 // ─── Audit logs (append-only) ───────────────────────────────────────────────
@@ -204,8 +206,9 @@ export const auditLogs = pgTable(
     action: text('action').notNull(),
     module: text('module').notNull(),
     recordId: text('record_id'),
-    oldValue: jsonb('old_value'),
-    newValue: jsonb('new_value'),
+    // Free text, as in the AuditLogs sheet (often a JSON string).
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
   },
   (t) => [
     index('audit_logs_at_idx').on(t.at.desc()),

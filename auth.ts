@@ -1,6 +1,7 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
-import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
 
 // Extend the built-in session types
 declare module 'next-auth' {
@@ -34,38 +35,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     error: '/login', // Redirect back to login on error
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
+    async signIn({ user }) {
       // In a real app, this ensures we only allow users registered in our Google Sheets DB
       if (!user.email) return false;
 
       try {
-        // Ask Apps Script directly (server-side, with the shared secret).
-        // This used to go through a public /api/auth/verify route, which let
-        // anyone look up any email's role and status.
-        const appsScriptUrl = getAppsScriptUrl();
-        if (!appsScriptUrl) {
-          console.error('[GPMS signIn] APPS_SCRIPT_URL is not set.');
-          return false;
-        }
+        // Server-side check against the users table (Sheets or Postgres,
+        // whichever DATA_BACKEND selects). This used to go through a public
+        // /api/auth/verify route, which let anyone look up any email's role.
+        const res = await runAction(
+          'authenticate',
+          { email: user.email },
+          { email: null, requestId: generateRequestId(), kind: 'mutation' }
+        );
+        const data = res.body.data as
+          { role?: string; status?: string } | undefined;
 
-        const response = await appsScriptFetch(appsScriptUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'authenticate',
-            payload: { email: user.email },
-          }),
-          redirect: 'follow',
-        });
-
-        if (!response.ok) return false;
-
-        const data = await response.json();
-
-        if (data.success && data.data && data.data.status === 'Active') {
+        if (res.body.success && data && data.status === 'Active') {
           // Temporarily attach role to user object to pass to jwt
-          user.role = data.data.role;
-          user.status = data.data.status;
+          user.role = data.role;
+          user.status = data.status;
           return true;
         }
 
