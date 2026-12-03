@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { generateRequestId, createMutationTimeout } from '@/lib/resilience';
+import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
 
 export async function POST(request: NextRequest) {
   const requestId = generateRequestId();
@@ -14,10 +15,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+    const appsScriptUrl = getAppsScriptUrl();
     if (!appsScriptUrl) {
       console.error(
-        `[GPMS] requestId=${requestId} action=createExpense NEXT_PUBLIC_API_URL is not set`
+        `[GPMS] requestId=${requestId} action=createExpense APPS_SCRIPT_URL is not set`
       );
       return NextResponse.json(
         { success: false, message: 'Server configuration error' },
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
     const start = Date.now();
 
     try {
-      const response = await fetch(appsScriptUrl, {
+      const response = await appsScriptFetch(appsScriptUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

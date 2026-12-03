@@ -137,13 +137,14 @@ Google Sheets serves as the database, with the backend relying on exact 0-indexe
 <summary><strong>Vercel (frontend)</strong></summary>
 <br/>
 
-| Variable              | Purpose                          |
-| --------------------- | -------------------------------- |
-| `NEXT_PUBLIC_API_URL` | Deployed Apps Script Web App URL |
-| `AUTH_GOOGLE_ID`      | Google OAuth client ID           |
-| `AUTH_GOOGLE_SECRET`  | Google OAuth client secret       |
-| `AUTH_SECRET`         | NextAuth.js encryption key       |
-| `AUTH_URL`            | Production Vercel domain         |
+| Variable             | Purpose                                                        |
+| -------------------- | -------------------------------------------------------------- |
+| `APPS_SCRIPT_URL`    | Deployed Apps Script Web App URL (server-only)                 |
+| `APPS_SCRIPT_SECRET` | Shared secret; must equal the `BACKEND_SECRET` Script Property |
+| `AUTH_GOOGLE_ID`     | Google OAuth client ID                                         |
+| `AUTH_GOOGLE_SECRET` | Google OAuth client secret                                     |
+| `AUTH_SECRET`        | NextAuth.js encryption key                                     |
+| `AUTH_URL`           | Production Vercel domain                                       |
 
 </details>
 
@@ -152,6 +153,8 @@ Google Sheets serves as the database, with the backend relying on exact 0-indexe
 <br/>
 
 Deployed to execute **as "Me"** (the admin account) with access set to **"Anyone."** The Google Sheet ID is held in `Config.gs`, not in an env file.
+
+Because the web app is reachable by anyone, `doPost()` rejects every request that does not carry the shared secret. Set it under **Project Settings → Script Properties** as `BACKEND_SECRET` (same value as `APPS_SCRIPT_SECRET` in Vercel). If the property is missing, all requests are rejected.
 
 </details>
 
@@ -174,7 +177,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-For the backend, deploy `Config.gs` and the rest of the Apps Script project from the Google Sheet's **Extensions → Apps Script** menu, execute as _Me_, set access to _Anyone_, then copy the resulting Web App URL into `NEXT_PUBLIC_API_URL`.
+For the backend, deploy `Config.gs` and the rest of the Apps Script project from the Google Sheet's **Extensions → Apps Script** menu, execute as _Me_, set access to _Anyone_, then copy the resulting Web App URL into `APPS_SCRIPT_URL` and set the `BACKEND_SECRET` Script Property.
 
 <br/>
 
