@@ -1,65 +1,63 @@
 import { NextResponse } from 'next/server';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
+import { internalError, sendAction } from '@/server/backend/http';
+
+/**
+ * Public, unauthenticated proxy used by the /verify pages.
+ *
+ * SECURITY: only the read-only public actions below may pass. Every other
+ * action must go through its own authenticated API route, which passes the
+ * signed-in user's email server-side. Forwarding arbitrary actions here would
+ * let anyone act as any user.
+ */
+const PUBLIC_ACTIONS = new Set([
+  'verifyReceipt',
+  'verifyExpense',
+  'getPublicDashboard',
+]);
 
 export async function POST(request: Request) {
+  const requestId = generateRequestId();
   try {
-    const body = await request.json();
-
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (!appsScriptUrl) {
-      console.error('[GPMS Proxy] NEXT_PUBLIC_API_URL is not set.');
-      return NextResponse.json(
-        { success: false, message: 'Server configuration error' },
-        { status: 500 }
-      );
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-    // Call Apps Script
-    let response;
+    let body: unknown;
     try {
-      response = await fetch(appsScriptUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        redirect: 'follow', // Apps Script redirects on deploy — follow it
-        signal: controller.signal,
-      });
-    } catch (e: any) {
-      if (e.name === 'AbortError') {
-        return NextResponse.json(
-          { success: false, message: 'Request timed out' },
-          { status: 504 }
-        );
-      }
-      throw e;
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    const rawText = await response.text();
-    let data;
-    try {
-      data = JSON.parse(rawText);
+      body = await request.json();
     } catch {
-      console.error(
-        '[GPMS Proxy] Failed to parse Apps Script response as JSON.'
-      );
       return NextResponse.json(
-        { success: false, message: 'Invalid response from backend' },
-        { status: 502 }
+        { success: false, message: 'Invalid request body' },
+        { status: 400 }
       );
     }
 
-    return NextResponse.json(data);
+    const { action, payload } = (body ?? {}) as {
+      action?: unknown;
+      payload?: unknown;
+    };
+
+    if (typeof action !== 'string' || !PUBLIC_ACTIONS.has(action)) {
+      return NextResponse.json(
+        { success: false, message: 'Action not allowed' },
+        { status: 403 }
+      );
+    }
+
+    const safePayload =
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {};
+
+    const res = await runAction(action, safePayload, {
+      email: null,
+      requestId,
+      kind: 'read',
+    });
+    return sendAction(res);
   } catch (error) {
-    console.error('[GPMS Proxy] Unexpected error:', error);
-    return NextResponse.json(
-      { success: false, message: 'Internal server error' },
-      { status: 500 }
+    console.error(
+      `[GPMS Proxy] requestId=${requestId} unexpected error:`,
+      error
     );
+    return internalError();
   }
 }

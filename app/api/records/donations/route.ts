@@ -1,86 +1,31 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { auth } from '@/auth';
-import { generateRequestId, fetchWithRetry } from '@/lib/resilience';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
+import {
+  internalError,
+  readJsonObject,
+  sendAction,
+  unauthorized,
+} from '@/server/backend/http';
 
+/** POST /api/records/donations — search donations. */
 export async function POST(req: NextRequest) {
   const requestId = generateRequestId();
-
   try {
     const session = await auth();
-
-    if (!session || !session.user) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    const payload = await req.json();
-
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (!appsScriptUrl) {
-      return NextResponse.json(
-        { success: false, message: 'Server configuration error' },
-        { status: 500 }
-      );
-    }
-
-    let response: Response;
-    try {
-      response = await fetchWithRetry(
-        appsScriptUrl,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'searchDonations',
-            payload: {
-              ...payload,
-              userEmail: session.user.email,
-              requestId,
-            },
-          }),
-          redirect: 'follow',
-        },
-        requestId,
-        'searchDonations'
-      );
-    } catch (networkErr: unknown) {
-      const msg =
-        networkErr instanceof Error ? networkErr.message : 'Network failure';
-      console.error(
-        `[GPMS] requestId=${requestId} action=searchDonations network failure: ${msg}`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Backend unavailable — please try again' },
-        { status: 503 }
-      );
-    }
-
-    const rawText = await response.text();
-    let data: unknown;
-    try {
-      data = JSON.parse(rawText);
-      console.log(`[GPMS] /api/records/donations Search Query Payload:`, payload);
-      console.log(`[GPMS] /api/records/donations Response Data Length:`, (data as any)?.data?.length || 0);
-    } catch {
-      console.error(
-        `[GPMS] requestId=${requestId} action=searchDonations failed to parse JSON response`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Invalid response from backend' },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json(data, { status: response.status });
-  } catch (error: unknown) {
-    const msg =
-      error instanceof Error ? error.message : 'Internal server error';
+    if (!session?.user?.email) return unauthorized();
+    const res = await runAction('searchDonations', await readJsonObject(req), {
+      email: session.user.email,
+      requestId,
+      kind: 'read',
+    });
+    return sendAction(res);
+  } catch (error) {
     console.error(
       `[GPMS] requestId=${requestId} action=searchDonations unexpected error:`,
       error
     );
-    return NextResponse.json({ success: false, message: msg }, { status: 500 });
+    return internalError();
   }
 }

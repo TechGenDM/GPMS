@@ -19,6 +19,8 @@
  *   - Apps Script business-rule errors (success: false with known code)
  */
 
+import { withBackendSecret } from './appsScript';
+
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 /** Per-attempt timeout for read operations (ms). */
@@ -202,8 +204,9 @@ export async function fetchWithRetry(
     const start = Date.now();
 
     try {
+      // Apps Script reads always carry the shared backend secret.
       const response = await fetch(url, {
-        ...init,
+        ...withBackendSecret(init),
         signal: controller.signal,
       });
 

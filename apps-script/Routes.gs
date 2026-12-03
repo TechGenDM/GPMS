@@ -86,11 +86,8 @@ function dispatch(action, payload) {
   if (!action) {
     return error(ERROR_CODES.MISSING_ACTION, 'Missing action');
   }
-  if (action === 'fixCurrencyFormatting') {
-    return ContentService.createTextOutput(fixCurrencyFormatting()).setMimeType(
-      ContentService.MimeType.JSON
-    );
-  }
+  // Note: fixCurrencyFormatting is a one-off maintenance function.
+  // Run it from the Apps Script editor; it is deliberately not a web action.
 
   // Resolve routes at runtime to avoid Apps Script
   // global initialization order problems.

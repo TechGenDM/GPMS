@@ -1,201 +1,67 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { auth } from '@/auth';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
 import {
-  generateRequestId,
-  fetchWithRetry,
-  createMutationTimeout,
-} from '@/lib/resilience';
+  internalError,
+  readJsonObject,
+  sendAction,
+  unauthorized,
+} from '@/server/backend/http';
+import type { ActionResponse } from '@/server/backend/types';
 
-/**
- * Proxies a mutation action to Apps Script with a single timeout.
- * NEVER retried — mutations risk creating duplicate financial records.
- */
-async function mutationProxy(
+/** This route has always answered a failed action with 400. */
+function send(res: ActionResponse) {
+  const status = res.status !== 200 ? res.status : res.body.success ? 200 : 400;
+  return sendAction(res, { status });
+}
+
+async function handle(
   action: string,
-  sessionEmail: string,
-  payload: unknown,
-  requestId: string
+  kind: 'read' | 'mutation',
+  payload: (req: NextRequest) => Promise<Record<string, unknown>>,
+  req: NextRequest
 ) {
-  const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!appsScriptUrl) {
-    console.error(
-      `[GPMS] requestId=${requestId} action=${action} NEXT_PUBLIC_API_URL is not set`
-    );
-    return { success: false, message: 'Server configuration error' };
-  }
-
-  const { controller, timeoutId } = createMutationTimeout();
-  const start = Date.now();
-  try {
-    const response = await fetch(appsScriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action,
-        payload: {
-          userEmail: sessionEmail,
-          ...(payload as object),
-          requestId,
-        },
-      }),
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-
-    const durationMs = Date.now() - start;
-    const rawText = await response.text();
-    let data: unknown;
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      console.error(
-        `[GPMS] requestId=${requestId} action=${action} failed to parse JSON response. duration=${durationMs}ms`
-      );
-      return { success: false, message: 'Invalid response from backend' };
-    }
-
-    console.log(
-      `[GPMS] requestId=${requestId} action=${action} status=${response.status} duration=${durationMs}ms ${response.ok ? 'OK' : 'FAILED'}`
-    );
-    return data as { success: boolean; message?: string };
-  } catch (error: unknown) {
-    const durationMs = Date.now() - start;
-    const errName = error instanceof Error ? error.name : 'UnknownError';
-    console.error(
-      `[GPMS] requestId=${requestId} action=${action} error=${errName} duration=${durationMs}ms FAILED`
-    );
-    return { success: false, message: 'Internal server error' };
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-/** GET /api/users — read-only, uses fetchWithRetry */
-export async function GET() {
   const requestId = generateRequestId();
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json(
-      { success: false, message: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
-
-  const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!appsScriptUrl) {
-    return NextResponse.json(
-      { success: false, message: 'Server configuration error' },
-      { status: 500 }
-    );
-  }
-
-  let response: Response;
   try {
-    response = await fetchWithRetry(
-      appsScriptUrl,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'getAllUsers',
-          payload: { userEmail: session.user.email, requestId },
-        }),
-        redirect: 'follow',
-      },
+    const session = await auth();
+    if (!session?.user?.email) return unauthorized();
+    const res = await runAction(action, await payload(req), {
+      email: session.user.email,
       requestId,
-      'getAllUsers'
-    );
-  } catch (networkErr: unknown) {
-    const msg =
-      networkErr instanceof Error ? networkErr.message : 'Network failure';
+      kind,
+    });
+    return send(res);
+  } catch (error) {
     console.error(
-      `[GPMS] requestId=${requestId} action=getAllUsers network failure: ${msg}`
+      `[GPMS] requestId=${requestId} action=${action} unexpected error:`,
+      error
     );
-    return NextResponse.json(
-      { success: false, message: 'Backend unavailable — please try again' },
-      { status: 503 }
-    );
+    return internalError();
   }
-
-  const rawText = await response.text();
-  let data: unknown;
-  try {
-    data = JSON.parse(rawText);
-  } catch {
-    console.error(
-      `[GPMS] requestId=${requestId} action=getAllUsers failed to parse JSON`
-    );
-    return NextResponse.json(
-      { success: false, message: 'Invalid response from backend' },
-      { status: 502 }
-    );
-  }
-
-  const typedData = data as { success: boolean };
-  return NextResponse.json(data, { status: typedData.success ? 200 : 400 });
 }
 
-/** POST /api/users — mutation, no retry */
-export async function POST(request: NextRequest) {
-  const requestId = generateRequestId();
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json(
-      { success: false, message: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
-
-  const body = await request.json();
-  console.log(`[GPMS] requestId=${requestId} action=createUser invoked`);
-  const data = await mutationProxy(
-    'createUser',
-    session.user.email,
-    body,
-    requestId
-  );
-  return NextResponse.json(data, { status: data.success ? 200 : 400 });
+/** GET /api/users — list users (Admin/SuperAdmin). */
+export function GET(req: NextRequest) {
+  return handle('getAllUsers', 'read', async () => ({}), req);
 }
 
-/** PUT /api/users — mutation, no retry */
-export async function PUT(request: NextRequest) {
-  const requestId = generateRequestId();
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json(
-      { success: false, message: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
-
-  const body = await request.json();
-  const data = await mutationProxy(
-    'updateUser',
-    session.user.email,
-    body,
-    requestId
-  );
-  return NextResponse.json(data, { status: data.success ? 200 : 400 });
+/** POST /api/users — create a user. */
+export function POST(req: NextRequest) {
+  return handle('createUser', 'mutation', readJsonObject, req);
 }
 
-/** DELETE /api/users — mutation, no retry */
-export async function DELETE(request: NextRequest) {
-  const requestId = generateRequestId();
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json(
-      { success: false, message: 'Unauthorized' },
-      { status: 401 }
-    );
-  }
+/** PUT /api/users — update a user. */
+export function PUT(req: NextRequest) {
+  return handle('updateUser', 'mutation', readJsonObject, req);
+}
 
-  const body = await request.json();
-  console.log(`[GPMS] requestId=${requestId} action=disableUser invoked`);
-  const data = await mutationProxy(
+/** DELETE /api/users — disable a user. */
+export function DELETE(req: NextRequest) {
+  return handle(
     'disableUser',
-    session.user.email,
-    { userId: body.userId },
-    requestId
+    'mutation',
+    async (r) => ({ userId: (await readJsonObject(r)).userId }),
+    req
   );
-  return NextResponse.json(data, { status: data.success ? 200 : 400 });
 }

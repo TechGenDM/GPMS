@@ -1,5 +1,7 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
 
 // Extend the built-in session types
 declare module 'next-auth' {
@@ -33,35 +35,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     error: '/login', // Redirect back to login on error
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
+    async signIn({ user }) {
       // In a real app, this ensures we only allow users registered in our Google Sheets DB
       if (!user.email) return false;
 
       try {
-        const backendUrl = process.env.NEXT_PUBLIC_API_URL; // e.g. /api proxy or full url
-        // Wait, for server-side NextAuth we need the full absolute URL of the Apps Script web app
-        // Since NEXT_PUBLIC_API_URL is empty in .env.local, we assume there's a proxy in Next.js or we hit it directly
-        // The project plan said Next.js API Routes proxy to Apps Script.
-        // For signIn, this runs SERVER-SIDE in Next.js. We can fetch our own Next.js API or just mock it temporarily
-        // Let's use the local API route
+        // Server-side check against the users table (Sheets or Postgres,
+        // whichever DATA_BACKEND selects). This used to go through a public
+        // /api/auth/verify route, which let anyone look up any email's role.
+        const res = await runAction(
+          'authenticate',
+          { email: user.email },
+          { email: null, requestId: generateRequestId(), kind: 'mutation' }
+        );
+        const data = res.body.data as
+          { role?: string; status?: string } | undefined;
 
-        // Ensure we have an absolute URL for server-side fetches
-        const appUrl = process.env.AUTH_URL || 'http://localhost:3000';
-
-        const response = await fetch(`${appUrl}/api/auth/verify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: user.email }),
-        });
-
-        if (!response.ok) return false;
-
-        const data = await response.json();
-
-        if (data.success && data.data && data.data.status === 'Active') {
+        if (res.body.success && data && data.status === 'Active') {
           // Temporarily attach role to user object to pass to jwt
-          user.role = data.data.role;
-          user.status = data.data.status;
+          user.role = data.role;
+          user.status = data.status;
           return true;
         }
 

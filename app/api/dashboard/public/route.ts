@@ -1,107 +1,22 @@
-import { NextResponse } from 'next/server';
-import {
-  generateRequestId,
-  fetchWithRetry,
-  classifyError,
-} from '@/lib/resilience';
+import { classifyError, generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
+import { internalError, sendAction } from '@/server/backend/http';
 
+/** GET /api/dashboard/public — public totals, no sign-in. */
 export async function GET() {
   const requestId = generateRequestId();
-
   try {
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (!appsScriptUrl) {
+    const res = await runAction(
+      'getPublicDashboard',
+      {},
+      { email: null, requestId, kind: 'read' }
+    );
+    if (!res.body.success && res.body.code) {
       console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard NEXT_PUBLIC_API_URL is not set`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Server configuration error' },
-        { status: 500 }
+        `[GPMS] requestId=${requestId} action=getPublicDashboard backend error category=${classifyError(res.body.code)} code=${res.body.code}`
       );
     }
-
-    let response: Response;
-    try {
-      response = await fetchWithRetry(
-        appsScriptUrl,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'getPublicDashboard',
-            payload: { requestId },
-          }),
-          redirect: 'follow',
-        },
-        requestId,
-        'getPublicDashboard'
-      );
-    } catch (networkErr: unknown) {
-      const msg =
-        networkErr instanceof Error ? networkErr.message : 'Network failure';
-      console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard network failure after all retries: ${msg}`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Backend unavailable — please try again' },
-        { status: 503 }
-      );
-    }
-
-    if (!response.ok) {
-      console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard backend returned HTTP ${response.status}`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Backend unavailable — please try again' },
-        { status: response.status }
-      );
-    }
-
-    const rawText = await response.text();
-    let data: unknown;
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard failed to parse JSON response`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Invalid response from backend' },
-        { status: 502 }
-      );
-    }
-
-    // Response structure validation — reject malformed/empty data silently
-    if (
-      typeof data !== 'object' ||
-      data === null ||
-      !('success' in data)
-    ) {
-      console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard malformed response shape`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Invalid response from backend' },
-        { status: 502 }
-      );
-    }
-
-    const apiData = data as {
-      success: boolean;
-      code?: string;
-      message?: string;
-      data?: unknown;
-    };
-
-    if (!apiData.success) {
-      const category = classifyError(apiData.code);
-      console.error(
-        `[GPMS] requestId=${requestId} action=getPublicDashboard backend error category=${category} code=${apiData.code ?? 'none'} message=${apiData.message ?? 'none'}`
-      );
-    }
-
-    return NextResponse.json(data, {
+    return sendAction(res, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {
@@ -109,9 +24,6 @@ export async function GET() {
       `[GPMS] requestId=${requestId} action=getPublicDashboard unexpected error:`,
       error
     );
-    return NextResponse.json(
-      { success: false, message: 'Internal server error' },
-      { status: 500 }
-    );
+    return internalError();
   }
 }
