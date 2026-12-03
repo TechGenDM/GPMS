@@ -16,7 +16,12 @@ import {
   type ActionBody,
   type AuthUser,
 } from '../backend/types';
-import { formatGpmsDate, istStartOfDay, toAmount } from '../backend/format';
+import {
+  formatGpmsDate,
+  istStartOfDay,
+  istYear,
+  toAmount,
+} from '../backend/format';
 import { writeAudit } from './common';
 import { parseAnnouncement, readSettings, settingText } from './settings';
 
@@ -132,13 +137,18 @@ export async function getPublicDashboard(db: Db): Promise<ActionBody> {
   const s = await readSettings(db, [
     'COMMITTEE_NAME',
     'YEAR',
+    // The sheet's Settings tab used these labels, which Apps Script never
+    // read (so it always fell back to the defaults). Imported data keeps them.
+    'Committee Name',
+    'Year',
     'YOUTUBE_LIVE_URL',
     'PUBLIC_ANNOUNCEMENT',
   ]);
+  const first = (...keys: string[]) =>
+    keys.map((k) => settingText(s.get(k)?.value).trim()).find(Boolean) ?? '';
   return ok('Public dashboard retrieved', {
-    committeeName:
-      settingText(s.get('COMMITTEE_NAME')?.value) || 'Our Committee',
-    year: settingText(s.get('YEAR')?.value) || '2026',
+    committeeName: first('COMMITTEE_NAME', 'Committee Name') || 'Our Committee',
+    year: first('YEAR', 'Year') || String(istYear(new Date())),
     totalCollection: snap.donations.total,
     totalExpense: snap.expenses.total,
     balance: snap.balance,

@@ -163,6 +163,26 @@ describe('dashboard and audit', () => {
     });
   });
 
+  it('reads the sheet-style "Committee Name" and "Year" keys too', async () => {
+    const before = await getPublicDashboard(db);
+    expect(before.data).toMatchObject({
+      committeeName: 'Our Committee',
+      year: String(new Date().getFullYear()),
+    });
+    await updateSetting(db, USERS.superAdmin, {
+      key: 'Committee Name',
+      value: 'Ganesh Puja Committee',
+    });
+    await updateSetting(db, USERS.superAdmin, { key: 'Year', value: 2026 });
+    expect((await getPublicDashboard(db)).data).toMatchObject({
+      committeeName: 'Ganesh Puja Committee',
+      year: '2026',
+    });
+    // The app's own keys win when both exist.
+    await updateSetting(db, USERS.superAdmin, { key: 'YEAR', value: '2027' });
+    expect((await getPublicDashboard(db)).data).toMatchObject({ year: '2027' });
+  });
+
   it('shows audit logs newest first to admins only, and logs exports', async () => {
     await logExport(db, USERS.admin, { module: 'Donations', format: 'PDF' });
     expect(await getRecentLogs(db, USERS.volunteer, {})).toMatchObject({
