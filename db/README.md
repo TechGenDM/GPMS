@@ -42,3 +42,23 @@ sign-in and role. Old Google Drive links still work as they are.
 
 `npm test` runs the service tests against an in-memory Postgres (PGlite) with
 the real migrations applied, so no database or network is needed.
+
+## Copying the Google Sheet into Postgres (Phase 4)
+
+1. In Google Sheets: **File → Download → Microsoft Excel (.xlsx)**.
+2. Check it (writes nothing):
+   `npm run db:import-sheet -- ~/Downloads/"GPMS Database 2026.xlsx"`
+   It lists any problem rows (for example a donation whose collector is not
+   in Users) and the figures it will copy.
+3. Copy it: add `--write`. If the database already has rows (for example
+   test data on the `development` branch) it stops; add `--reset` to empty the
+   app tables first. **Never use `--reset` on a database people are using.**
+4. After writing, it reads everything back and compares counts, totals per
+   status, per collector and per category, the counters and a hash of every ID
+   list with the sheet. It ends with "All figures match" or exits with an error.
+
+What it keeps: every ID (so printed receipt QR codes still work), the ID
+counters, transaction IDs (so a retried old request is still recognised),
+Drive links for bills and proofs, and all audit log rows. Times in the sheet
+are India time and are stored as UTC. Cancelled expenses get their reason from
+the `cancelExpense` audit log row, because the sheet had no column for it.
