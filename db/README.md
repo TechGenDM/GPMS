@@ -20,4 +20,4 @@ npm run db:migrate    # apply pending migrations to DATABASE_URL
 npm run db:studio     # browse the data
 ```
 
-Run migrations against the Neon `dev` branch first. Apply to `main` only at cutover.
+Run migrations against the Neon `development` branch first. Apply to `production` only at cutover.

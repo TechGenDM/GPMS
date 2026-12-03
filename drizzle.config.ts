@@ -13,7 +13,7 @@ try {
  *   npm run db:migrate   → apply pending migrations to DATABASE_URL
  *
  * DATABASE_URL must be the Neon connection string of the branch you mean to
- * change (use the Neon `dev` branch while developing, never `main` by accident).
+ * change (use the Neon `development` branch while developing, never `production` by accident).
  */
 export default defineConfig({
   schema: './db/schema.ts',
