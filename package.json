@@ -14,7 +14,8 @@
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:add-superadmin": "node scripts/add-superadmin.mjs"
+    "db:add-superadmin": "node scripts/add-superadmin.mjs",
+    "db:import-sheet": "node scripts/import-sheet.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -50,6 +51,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.6",
     "prettier": "^3.9.5",
+    "read-excel-file": "9.3.14",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.12"
