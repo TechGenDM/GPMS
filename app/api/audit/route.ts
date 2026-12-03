@@ -1,80 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { generateRequestId, fetchWithRetry } from '@/lib/resilience';
-import { getAppsScriptUrl } from '@/lib/appsScript';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
 
+/** GET /api/audit?limit=500 — recent audit log rows (not for Volunteers). */
 export async function GET(req: NextRequest) {
   const requestId = generateRequestId();
-
   try {
     const session = await auth();
-
-    if (!session || !session.user) {
+    if (!session?.user?.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-
     if (session.user.role === 'Volunteer') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const { searchParams } = new URL(req.url);
-    const limit = searchParams.get('limit') || '500';
-
-    const appsScriptUrl = getAppsScriptUrl();
-    if (!appsScriptUrl) {
+    const limit = parseInt(req.nextUrl.searchParams.get('limit') || '500', 10);
+    const res = await runAction(
+      'getRecentLogs',
+      { limit },
+      { email: session.user.email, requestId, kind: 'read' }
+    );
+    // This route has always reported transport failures as { error }.
+    if (res.status !== 200) {
       return NextResponse.json(
-        { error: 'Server configuration error' },
-        { status: 500 }
+        { error: res.body.message },
+        { status: res.status }
       );
     }
-
-    let response: Response;
-    try {
-      response = await fetchWithRetry(
-        appsScriptUrl,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'getRecentLogs',
-            payload: {
-              userEmail: session.user.email,
-              limit: parseInt(limit, 10),
-              requestId,
-            },
-          }),
-          redirect: 'follow',
-        },
-        requestId,
-        'getRecentLogs'
-      );
-    } catch (networkErr: unknown) {
-      const msg =
-        networkErr instanceof Error ? networkErr.message : 'Network failure';
-      console.error(
-        `[GPMS] requestId=${requestId} action=getRecentLogs network failure: ${msg}`
-      );
-      return NextResponse.json(
-        { error: 'Backend unavailable — please try again' },
-        { status: 503 }
-      );
-    }
-
-    const rawText = await response.text();
-    let data: unknown;
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      console.error(
-        `[GPMS] requestId=${requestId} action=getRecentLogs failed to parse JSON`
-      );
-      return NextResponse.json(
-        { error: 'Invalid response from backend' },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json(data);
+    return NextResponse.json(res.body);
   } catch (error) {
     console.error(
       `[GPMS] requestId=${requestId} action=getRecentLogs unexpected error:`,

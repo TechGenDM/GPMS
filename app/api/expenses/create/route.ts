@@ -1,102 +1,41 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { auth } from '@/auth';
-import { generateRequestId, createMutationTimeout } from '@/lib/resilience';
-import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
+import { generateRequestId } from '@/lib/resilience';
+import { runAction } from '@/server/backend/runAction';
+import {
+  internalError,
+  readJsonObject,
+  sendAction,
+  unauthorized,
+} from '@/server/backend/http';
 
+/** POST /api/expenses/create — mutation, never retried. */
 export async function POST(request: NextRequest) {
   const requestId = generateRequestId();
-
   try {
     const session = await auth();
-    if (!session?.user?.email) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    if (!session?.user?.email) return unauthorized();
 
-    const appsScriptUrl = getAppsScriptUrl();
-    if (!appsScriptUrl) {
-      console.error(
-        `[GPMS] requestId=${requestId} action=createExpense APPS_SCRIPT_URL is not set`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Server configuration error' },
-        { status: 500 }
-      );
-    }
-
-    const body = await request.json();
-
-    // Mutation: single attempt, 25 s timeout. NEVER retried (duplicate record risk).
-    const { controller, timeoutId } = createMutationTimeout();
-    const start = Date.now();
-
-    try {
-      const response = await appsScriptFetch(appsScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'createExpense',
-          payload: {
-            userEmail: session.user.email,
-            category: body.category,
-            description: body.description,
-            amount: body.amount,
-            vendor: body.vendor || '',
-            billLink: body.billLink || '',
-            billFile: body.billFile || null,
-            transactionId: body.transactionId,
-            requestId,
-          },
-        }),
-        redirect: 'follow',
-        signal: controller.signal,
-      });
-
-      const durationMs = Date.now() - start;
-      const rawText = await response.text();
-
-      let data: unknown;
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        console.error(
-          `[GPMS] requestId=${requestId} action=createExpense failed to parse JSON. duration=${durationMs}ms`
-        );
-        return NextResponse.json(
-          { success: false, message: 'Invalid response from backend' },
-          { status: 502 }
-        );
-      }
-
-      console.log(
-        `[GPMS] requestId=${requestId} action=createExpense status=${response.status} duration=${durationMs}ms ${response.ok ? 'OK' : 'FAILED'}`
-      );
-
-      // Pass through the Apps Script response directly (same pattern as donations)
-      return NextResponse.json(data);
-    } catch (e: unknown) {
-      const durationMs = Date.now() - start;
-      const errName = e instanceof Error ? e.name : 'UnknownError';
-      console.error(
-        `[GPMS] requestId=${requestId} action=createExpense error=${errName} duration=${durationMs}ms FAILED`
-      );
-      return NextResponse.json(
-        { success: false, message: 'Internal server error' },
-        { status: 500 }
-      );
-    } finally {
-      clearTimeout(timeoutId);
-    }
+    const body = await readJsonObject(request);
+    const res = await runAction(
+      'createExpense',
+      {
+        category: body.category,
+        description: body.description,
+        amount: body.amount,
+        vendor: body.vendor || '',
+        billLink: body.billLink || '',
+        billFile: body.billFile || null,
+        transactionId: body.transactionId,
+      },
+      { email: session.user.email, requestId, kind: 'mutation' }
+    );
+    return sendAction(res);
   } catch (error) {
     console.error(
       `[GPMS] requestId=${requestId} action=createExpense unexpected error:`,
       error
     );
-    return NextResponse.json(
-      { success: false, message: 'Internal server error' },
-      { status: 500 }
-    );
+    return internalError();
   }
 }
