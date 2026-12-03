@@ -1,3 +1,4 @@
+import { getAppsScriptUrl } from '@/lib/appsScript';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import {
@@ -18,10 +19,10 @@ export async function POST(_request: NextRequest) {
       );
     }
 
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+    const appsScriptUrl = getAppsScriptUrl();
     if (!appsScriptUrl) {
       console.error(
-        `[GPMS] requestId=${requestId} action=getDashboardSummary NEXT_PUBLIC_API_URL is not set`
+        `[GPMS] requestId=${requestId} action=getDashboardSummary APPS_SCRIPT_URL is not set`
       );
       return NextResponse.json(
         { success: false, message: 'Server configuration error' },

@@ -1,5 +1,6 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
+import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
 
 // Extend the built-in session types
 declare module 'next-auth' {
@@ -38,20 +39,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (!user.email) return false;
 
       try {
-        const backendUrl = process.env.NEXT_PUBLIC_API_URL; // e.g. /api proxy or full url
-        // Wait, for server-side NextAuth we need the full absolute URL of the Apps Script web app
-        // Since NEXT_PUBLIC_API_URL is empty in .env.local, we assume there's a proxy in Next.js or we hit it directly
-        // The project plan said Next.js API Routes proxy to Apps Script.
-        // For signIn, this runs SERVER-SIDE in Next.js. We can fetch our own Next.js API or just mock it temporarily
-        // Let's use the local API route
+        // Ask Apps Script directly (server-side, with the shared secret).
+        // This used to go through a public /api/auth/verify route, which let
+        // anyone look up any email's role and status.
+        const appsScriptUrl = getAppsScriptUrl();
+        if (!appsScriptUrl) {
+          console.error('[GPMS signIn] APPS_SCRIPT_URL is not set.');
+          return false;
+        }
 
-        // Ensure we have an absolute URL for server-side fetches
-        const appUrl = process.env.AUTH_URL || 'http://localhost:3000';
-
-        const response = await fetch(`${appUrl}/api/auth/verify`, {
+        const response = await appsScriptFetch(appsScriptUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: user.email }),
+          body: JSON.stringify({
+            action: 'authenticate',
+            payload: { email: user.email },
+          }),
+          redirect: 'follow',
         });
 
         if (!response.ok) return false;

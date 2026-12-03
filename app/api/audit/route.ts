@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { generateRequestId, fetchWithRetry } from '@/lib/resilience';
+import { getAppsScriptUrl } from '@/lib/appsScript';
 
 export async function GET(req: NextRequest) {
   const requestId = generateRequestId();
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const limit = searchParams.get('limit') || '500';
 
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+    const appsScriptUrl = getAppsScriptUrl();
     if (!appsScriptUrl) {
       return NextResponse.json(
         { error: 'Server configuration error' },

@@ -1,3 +1,4 @@
+import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import {
@@ -16,10 +17,10 @@ async function mutationProxy(
   payload: unknown,
   requestId: string
 ) {
-  const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+  const appsScriptUrl = getAppsScriptUrl();
   if (!appsScriptUrl) {
     console.error(
-      `[GPMS] requestId=${requestId} action=${action} NEXT_PUBLIC_API_URL is not set`
+      `[GPMS] requestId=${requestId} action=${action} APPS_SCRIPT_URL is not set`
     );
     return { success: false, message: 'Server configuration error' };
   }
@@ -27,7 +28,7 @@ async function mutationProxy(
   const { controller, timeoutId } = createMutationTimeout();
   const start = Date.now();
   try {
-    const response = await fetch(appsScriptUrl, {
+    const response = await appsScriptFetch(appsScriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -81,7 +82,7 @@ export async function GET() {
     );
   }
 
-  const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+  const appsScriptUrl = getAppsScriptUrl();
   if (!appsScriptUrl) {
     return NextResponse.json(
       { success: false, message: 'Server configuration error' },

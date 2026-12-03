@@ -1,3 +1,4 @@
+import { appsScriptFetch, getAppsScriptUrl } from '@/lib/appsScript';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import {
@@ -22,7 +23,7 @@ export async function GET() {
       );
     }
 
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+    const appsScriptUrl = getAppsScriptUrl();
     if (!appsScriptUrl) {
       return NextResponse.json(
         { success: false, message: 'Server configuration error' },
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const appsScriptUrl = process.env.NEXT_PUBLIC_API_URL;
+    const appsScriptUrl = getAppsScriptUrl();
     if (!appsScriptUrl) {
       return NextResponse.json(
         { success: false, message: 'Server configuration error' },
@@ -123,7 +124,7 @@ export async function POST(req: NextRequest) {
     const { controller, timeoutId } = createMutationTimeout();
     const start = Date.now();
     try {
-      const response = await fetch(appsScriptUrl, {
+      const response = await appsScriptFetch(appsScriptUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
